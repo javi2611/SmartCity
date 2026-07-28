@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=800,initial-scale=1,user-scalable=no">
+<title>HMI · Agua Potable — Las Vizcachas</title>
+<link rel="stylesheet" href="/ui/hmi.css">
+<style>
+  /* --- específico de agua --- */
+  .tanks-row { display: flex; gap: 10px; height: 100%; }
+  .tanks-row > div { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .tanks-row .tank { flex: 1; min-height: 0; }
+  .tank-lbl { font-family: var(--f-display); font-size: 12px; letter-spacing: .08em;
+              color: var(--niebla); text-align: center; text-transform: uppercase; }
+  .chem { display: flex; flex-direction: column; height: 100%; }
+  .chem__charts { flex: 1; position: relative; min-height: 0; margin-top: 2px; }
+  .flowcard { display: flex; flex-direction: column; height: 100%; }
+  .flowcard__nums { display: flex; gap: 14px; margin-bottom: 4px; }
+  .legend { display: flex; gap: 10px; font-family: var(--f-display); font-size: 11px;
+            letter-spacing: .06em; color: var(--niebla); text-transform: uppercase; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+</style>
+</head>
+<body>
+<script type="module">
+import { mountShell, connect, Chart, Tank, Meter, renderAlarms, raf, fmt, ST } from '/ui/hmi.js';
+
+const shell = mountShell({
+  sys: 'agua',
+  views: [
+    { id: 'sinoptico', label: 'Sinóptico' },
+    { id: 'tendencias', label: 'Tendencias' },
+    { id: 'alarmas', label: 'Alarmas' },
+  ],
+});
+
+/* ============================================================
+   VISTA 1 — SINÓPTICO
+   El agua es el protagonista: el color del flujo cambia con la
+   turbiedad. Es la animación más informativa de la maqueta.
+   ============================================================ */
+shell.view('sinoptico').innerHTML = `
+<svg class="synoptic" viewBox="0 0 768 348" preserveAspectRatio="xMidYMid meet">
+  <defs>
+    <linearGradient id="g-mount" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a4a58"/><stop offset="1" stop-color="#1d262e"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ===== FILA 1: captación → sedimentación ===== -->
+  <!-- Embalse El Yeso -->
+  <path d="M8 96 L38 38 L60 68 L76 46 L104 96 Z" fill="url(#g-mount)" stroke="#38495A" stroke-width="1.5"/>
+  <clipPath id="cl-emb"><rect x="12" y="70" width="88" height="26" rx="2"/></clipPath>
+  <g clip-path="url(#cl-emb)">
+    <rect x="12" y="70" width="88" height="26" fill="#0B1014"/>
+    <rect id="emb-water" x="12" y="76" width="88" height="20" fill="#38C7D9" opacity=".45"/>
+  </g>
+  <rect x="12" y="70" width="88" height="26" fill="none" stroke="#38495A"/>
+  <text class="lbl" x="56" y="112" text-anchor="middle">Embalse El Yeso</text>
+  <text class="val" id="t-emb" x="56" y="128" text-anchor="middle" font-size="14">–– %</text>
+
+  <!-- aducción -->
+  <path class="pipe" d="M104 83 H150" stroke-width="9"/>
+  <path class="flow f-cruda" d="M104 83 H150" stroke-width="5"/>
+
+  <!-- Desarenador -->
+  <rect class="equip" x="150" y="60" width="66" height="46" rx="3"/>
+  <path d="M150 96 L216 96 M158 106 L166 96 M176 106 L184 96 M194 106 L202 96"
+        stroke="#38495A" stroke-width="1.2" fill="none"/>
+  <text class="lbl" x="183" y="122" text-anchor="middle">Desarenador</text>
+
+  <path class="pipe" d="M216 83 H256" stroke-width="9"/>
+  <path class="flow f-cruda" d="M216 83 H256" stroke-width="5"/>
+
+  <!-- Coagulación / floculación + dosificador -->
+  <rect class="equip" x="256" y="56" width="82" height="54" rx="3"/>
+  <circle id="mix" cx="297" cy="83" r="13" fill="none" stroke="#38495A" stroke-width="2"/>
+  <path id="mix-blade" d="M297 70 V96 M284 83 H310" stroke="#8FA3B3" stroke-width="2"/>
+  <circle id="pump-coag" cx="297" cy="34" r="8" fill="#1B242C" stroke="#38495A" stroke-width="1.5"/>
+  <path d="M297 42 V56" stroke="#38495A" stroke-width="2"/>
+  <text class="lbl" x="297" y="126" text-anchor="middle">Coagulación</text>
+  <text class="val" id="t-coag" x="297" y="26" text-anchor="middle" font-size="12">–– mg/L</text>
+
+  <path class="pipe" d="M338 83 H378" stroke-width="9"/>
+  <path class="flow f-cruda" d="M338 83 H378" stroke-width="5"/>
+
+  <!-- Sedimentación -->
+  <rect class="equip" x="378" y="52" width="150" height="62" rx="3"/>
+  <path d="M378 100 L528 100" stroke="#38495A" stroke-width="1"/>
+  <path d="M386 114 L400 100 L414 114 M426 114 L440 100 L454 114 M466 114 L480 100 L494 114"
+        stroke="#2A3641" stroke-width="1.2" fill="none"/>
+  <rect id="sed-water" x="380" y="60" width="146" height="40" fill="#38C7D9" opacity=".18"/>
+  <text class="lbl" x="453" y="130" text-anchor="middle">Sedimentación</text>
+
+  <!-- bajada a fila 2 -->
+  <path class="pipe" d="M528 83 H660 Q676 83 676 99 V196 Q676 212 660 212 H648" stroke-width="9"/>
+  <path class="flow f-cruda" d="M528 83 H660 Q676 83 676 99 V196 Q676 212 660 212 H648" stroke-width="5"/>
+
+  <!-- ===== FILA 2: filtración → cloración → estanques → red ===== -->
+  <text class="lbl" x="566" y="184" text-anchor="middle">Filtración</text>
+  <g id="filtros"></g>
+
+  <path class="pipe" d="M470 212 H424" stroke-width="9"/>
+  <path class="flow f-limpia" d="M470 212 H424" stroke-width="5"/>
+
+  <!-- Cloración -->
+  <rect class="equip" x="348" y="188" width="76" height="48" rx="3"/>
+  <circle id="pump-cl2" cx="386" cy="166" r="8" fill="#1B242C" stroke="#38495A" stroke-width="1.5"/>
+  <path d="M386 174 V188" stroke="#38495A" stroke-width="2"/>
+  <circle cx="386" cy="212" r="12" fill="none" stroke="#38495A" stroke-width="2"/>
+  <text class="val" x="386" y="217" text-anchor="middle" font-size="12" fill="#8FA3B3">Cl₂</text>
+  <text class="lbl" x="386" y="250" text-anchor="middle">Cloración</text>
+  <text class="val" id="t-cl2" x="386" y="158" text-anchor="middle" font-size="12">–– mg/L</text>
+
+  <path class="pipe" d="M348 212 H322" stroke-width="9"/>
+  <path class="flow f-limpia" d="M348 212 H322" stroke-width="5"/>
+
+  <!-- Estanques de regulación -->
+  <g id="estanques"></g>
+  <text class="lbl" x="228" y="286" text-anchor="middle">Estanques de regulación</text>
+
+  <path class="pipe" d="M136 212 H40 V244" stroke-width="9"/>
+  <path class="flow f-limpia" d="M136 212 H40 V244" stroke-width="5"/>
+  <path d="M28 244 L52 244 L40 262 Z" fill="#2A3641" stroke="#38495A"/>
+  <text class="lbl" x="40" y="280" text-anchor="middle">Santiago</text>
+  <text class="val" id="t-out" x="40" y="298" text-anchor="middle" font-size="14">–– L/s</text>
+
+  <!-- lecturas clave -->
+  <g id="kpis">
+    <text class="lbl" x="600" y="300">Entrada</text>
+    <text class="val" id="t-in" x="600" y="322" font-size="20">––</text>
+    <text class="lbl" x="600" y="338" fill="#4A5A68">L/s</text>
+    <text class="lbl" x="680" y="300">Turb. cruda</text>
+    <text class="val" id="t-ntuc" x="680" y="322" font-size="20">––</text>
+    <text class="lbl" x="680" y="338" fill="#4A5A68">NTU</text>
+    <text class="lbl" x="470" y="300">Turb. salida</text>
+    <text class="val" id="t-ntus" x="470" y="322" font-size="20">––</text>
+    <text class="lbl" x="470" y="338" fill="#4A5A68">NTU</text>
+    <text class="lbl" x="330" y="322" id="t-etapa" font-size="13" fill="#8FA3B3">––</text>
+  </g>
+</svg>`;
+
+const svg = shell.view('sinoptico').querySelector('svg');
+const $s = (id) => svg.querySelector('#' + id);
+
+// filtros: seis en fila
+{
+  const g = $s('filtros');
+  let h = '';
+  for (let i = 0; i < 6; i++) {
+    const x = 486 + i * 27;
+    h += `<rect class="equip flt" id="flt-${i}" x="${x}" y="192" width="22" height="40" rx="2"/>
+          <rect id="fltm-${i}" x="${x + 3}" y="216" width="16" height="13" fill="#4FD1A5" opacity=".5"/>`;
+  }
+  g.innerHTML = h;
+}
+// estanques: tres siluetas
+{
+  const g = $s('estanques');
+  let h = '';
+  for (let i = 0; i < 3; i++) {
+    const x = 152 + i * 56;
+    h += `<rect class="equip" x="${x}" y="196" width="44" height="70" rx="3"/>
+          <clipPath id="cl-tk${i}"><rect x="${x + 2}" y="198" width="40" height="66" rx="2"/></clipPath>
+          <g clip-path="url(#cl-tk${i})">
+            <rect id="tkw-${i}" x="${x + 2}" y="230" width="40" height="34" fill="#38C7D9" opacity=".5"/>
+          </g>
+          <text class="val" id="tkt-${i}" x="${x + 22}" y="236" text-anchor="middle" font-size="12">––</text>`;
+  }
+  g.innerHTML = h;
+}
+
+/* ============================================================
+   VISTA 2 — TENDENCIAS: exactamente tres gráficos grandes
+   ============================================================ */
+shell.view('tendencias').innerHTML = `
+<div class="trends">
+  <section class="card">
+    <div class="card__head"><span class="card__title">Niveles de estanques</span>
+      <span class="card__badge" id="b-res">–– h</span></div>
+    <div class="card__body">
+      <div class="tanks-row">
+        <div><div class="tank" id="tk0"></div><div class="tank-lbl">TK-101</div></div>
+        <div><div class="tank" id="tk1"></div><div class="tank-lbl">TK-102</div></div>
+        <div><div class="tank" id="tk2"></div><div class="tank-lbl">TK-103</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><span class="card__title">Niveles químicos</span>
+      <span class="card__badge">NCh 409</span></div>
+    <div class="chem">
+      <div id="meters"></div>
+      <div class="legend"><span><i style="background:#4FD1A5"></i>Cloro</span><span><i style="background:#F2A03D"></i>Turbiedad</span></div>
+      <div class="chem__charts" id="chem-chart"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><span class="card__title">Consumo de agua</span>
+      <span class="card__badge" id="b-perd">Δ ––%</span></div>
+    <div class="flowcard">
+      <div class="flowcard__nums">
+        <div data-tag="FIT-301.PV" data-dec="0">
+          <div class="readout__lbl">Entrada</div>
+          <div class="readout"><span class="readout__v sz-s">––</span><span class="readout__u">L/s</span></div>
+        </div>
+        <div data-tag="FIT-302.PV" data-dec="0">
+          <div class="readout__lbl">Salida</div>
+          <div class="readout"><span class="readout__v sz-s">––</span><span class="readout__u">L/s</span></div>
+        </div>
+      </div>
+      <div class="legend"><span><i style="background:#38C7D9"></i>Entrada</span><span><i style="background:#7FB2E5"></i>Demanda</span></div>
+      <div class="card__body" id="flow-chart"></div>
+    </div>
+  </section>
+</div>`;
+
+const tanks = [0, 1, 2].map((i) => new Tank(document.getElementById('tk' + i), { color: '#38C7D9' }));
+const mHost = document.getElementById('meters');
+const meters = {
+  cl2: new Meter(mHost, { name: 'Cloro libre', unit: 'mg/L', min: 0, max: 2.5, band: [0.2, 2.0], dec: 2 }),
+  ntu: new Meter(mHost, { name: 'Turbiedad', unit: 'NTU', min: 0, max: 3, band: [0, 2], dec: 2 }),
+  ph:  new Meter(mHost, { name: 'pH', unit: '', min: 6, max: 9, band: [6.5, 8.5], dec: 2 }),
+  coag:new Meter(mHost, { name: 'Coagulante', unit: 'mg/L', min: 0, max: 100, dec: 0 }),
+};
+
+const chemChart = new Chart(document.getElementById('chem-chart'), {
+  series: [{ key: 'cl2', color: '#4FD1A5' }, { key: 'ntu', color: '#F2A03D' }],
+  y: { min: 0, max: 2.5 },
+  bands: [{ from: 0.2, to: 2.0, color: 'rgba(79,209,165,.10)' }],
+  lines: [{ at: 2.0, color: '#FF5A52' }],
+});
+const flowChart = new Chart(document.getElementById('flow-chart'), {
+  series: [{ key: 'in', color: '#38C7D9', type: 'area' }, { key: 'dem', color: '#7FB2E5', width: 1.5 }],
+  y: { auto: true, min: 0 },
+});
+
+/* ============================================================
+   Animación de flujo (rAF único, fuera del ciclo de datos)
+   ============================================================ */
+const flowsCruda = [...svg.querySelectorAll('.f-cruda')];
+const flowsLimpia = [...svg.querySelectorAll('.f-limpia')];
+let off = 0, speed = 0, blade = 0, pumpPh = 0;
+let coagOn = true, cl2On = true;
+
+
+raf((dt) => {
+  off -= speed * dt;
+  const s = `${off}`;
+  for (const p of flowsCruda) p.style.strokeDashoffset = s;
+  for (const p of flowsLimpia) p.style.strokeDashoffset = s;
+  blade += speed * dt * 0.4;
+  $s('mix-blade').setAttribute('transform', `rotate(${blade} 297 83)`);
+  pumpPh += dt * 3;
+  const pk = 6 + Math.abs(Math.sin(pumpPh)) * 4;
+  $s('pump-coag').setAttribute('r', coagOn ? pk : 6);
+  $s('pump-cl2').setAttribute('r', cl2On ? pk : 6);
+  $s('pump-coag').setAttribute('fill', coagOn ? '#38C7D9' : '#4A5A68');
+  $s('pump-cl2').setAttribute('fill', cl2On ? '#4FD1A5' : '#FF5A52');
+});
+
+/** Color del agua cruda según turbiedad: cian transparente → pardo. */
+function colorTurbiedad(ntu) {
+  const k = Math.min(1, Math.log10(Math.max(ntu, 1)) / 3.4);   // 1..2500 NTU
+  const c = [
+    [56, 199, 217],   // cian glaciar
+    [122, 150, 120],
+    [150, 116, 62],
+    [126, 84, 40],    // pardo
+  ];
+  const i = Math.min(2, Math.floor(k * 3)), f = k * 3 - i;
+  const mix = (a, b) => Math.round(a + (b - a) * f);
+  return `rgb(${mix(c[i][0], c[i + 1][0])},${mix(c[i][1], c[i + 1][1])},${mix(c[i][2], c[i + 1][2])})`;
+}
+
+/* ============================================================
+   Telemetría
+   ============================================================ */
+const alarmView = shell.view('alarmas');
+let link;
+
+link = connect({
+  onStatus: (s) => shell.setOffline(s !== 'online'),
+  onFrame(f) {
+    const T = f.tags, v = (k) => T[k]?.v ?? 0, st = (k) => T[k]?.s ?? 'normal';
+
+    shell.setState(f.state);
+    shell.setMode(f.mode);
+    shell.setClock(f.simTime);
+    shell.setTripped(f.estop >= 0);
+    shell.setAlarmCount(f.alarms.length);
+    // la cinta late con el caudal de entrada
+    shell.setPulse(40 + (v('FIT-301.PV') / 4500) * 260);
+
+    /* --- sinóptico --- */
+    const q = v('FIT-301.PV'), ntuC = v('AIT-410.NTU'), ntuS = v('AIT-402.NTU');
+    speed = f.estop >= 0 ? 0 : 18 + (q / 4500) * 90;
+    const cCruda = f.estop >= 0 ? '#4A5A68' : colorTurbiedad(ntuC);
+    for (const p of flowsCruda) p.style.stroke = cCruda;
+    const cLimpia = f.estop >= 0 ? '#4A5A68' : (ntuS > 2 ? '#FF5A52' : ntuS > 1 ? '#F2A03D' : '#38C7D9');
+    for (const p of flowsLimpia) p.style.stroke = cLimpia;
+    $s('sed-water').setAttribute('fill', cCruda);
+
+    const eh = 26 * (v('EMB-YESO.LVL') / 100);
+    $s('emb-water').setAttribute('y', 96 - eh);
+    $s('emb-water').setAttribute('height', eh);
+
+    coagOn = v('DOS-501.RATE') > 1 && f.estop < 0;
+    cl2On = v('DOS-502.RATE') > 0.05 && f.estop < 0;
+
+    $s('t-emb').textContent = fmt(v('EMB-YESO.LVL'), 1) + ' %';
+    $s('t-in').textContent = fmt(q, 0);
+    $s('t-out').textContent = fmt(v('FIT-302.PV'), 0) + ' L/s';
+    $s('t-ntuc').textContent = fmt(ntuC, 0);
+    $s('t-ntus').textContent = fmt(ntuS, 2);
+    $s('t-coag').textContent = fmt(v('DOS-501.RATE'), 0) + ' mg/L';
+    $s('t-cl2').textContent = fmt(v('AIT-401.CL2'), 2) + ' mg/L';
+    $s('t-etapa').textContent = v('PLANT.ETAPA') || '––';
+    paint($s('t-ntus'), st('AIT-402.NTU'));
+    paint($s('t-cl2'), st('AIT-401.CL2'));
+
+    const states = String(v('FLT.STATES') || 'SSSSSS');
+    for (let i = 0; i < 6; i++) {
+      const c = { S: '#4FD1A5', C: '#F2A03D', R: '#7FB2E5' }[states[i]] ?? '#4A5A68';
+      const m = $s('fltm-' + i);
+      m.setAttribute('fill', f.estop >= 0 ? '#4A5A68' : c);
+      m.setAttribute('height', states[i] === 'R' ? 30 : 13);
+      m.setAttribute('y', states[i] === 'R' ? 199 : 216);
+    }
+
+    const lv = [v('TK-101.LVL'), v('TK-102.LVL'), v('TK-103.LVL')];
+    const lvs = [st('TK-101.LVL'), st('TK-102.LVL'), st('TK-103.LVL')];
+    for (let i = 0; i < 3; i++) {
+      const h = 66 * (lv[i] / 100);
+      $s('tkw-' + i).setAttribute('y', 264 - h);
+      $s('tkw-' + i).setAttribute('height', h);
+      $s('tkw-' + i).setAttribute('fill', { normal: '#38C7D9', warn: '#F2A03D', alarm: '#FF5A52' }[lvs[i]] ?? '#4A5A68');
+      $s('tkt-' + i).textContent = fmt(lv[i], 0) + '%';
+      tanks[i].set(lv[i], lvs[i], 0.3 + q / 6000);
+    }
+
+    /* --- tendencias --- */
+    meters.cl2.set(v('AIT-401.CL2'), st('AIT-401.CL2'));
+    meters.ntu.set(ntuS, st('AIT-402.NTU'));
+    meters.ph.set(v('AIT-403.PH'), st('AIT-403.PH'));
+    meters.coag.set(v('DOS-501.RATE'), 'normal');
+    chemChart.push({ cl2: v('AIT-401.CL2'), ntu: ntuS });
+    flowChart.push({ in: q, dem: v('SYS.DEMAND') });
+    document.getElementById('b-res').textContent = fmt(v('SYS.RESERVA'), 1) + ' h';
+    document.getElementById('b-perd').textContent = 'Δ ' + fmt(v('SYS.PERD'), 1) + '%';
+    document.querySelectorAll('[data-tag]').forEach((el) => {
+      const t = T[el.dataset.tag]; if (!t) return;
+      el.dataset.s = t.s; el.dataset.q = t.q;
+      el.querySelector('.readout__v').textContent = fmt(t.v, Number(el.dataset.dec ?? 1));
+    });
+
+    /* --- alarmas --- */
+    renderAlarms(alarmView, f.alarms, (id) => link.cmd('ack', id));
+  },
+});
+
+function paint(el, s) {
+  el.setAttribute('fill', { normal: '#E8EFF4', warn: '#F2A03D', alarm: '#FF5A52', off: '#4A5A68', trip: '#4A5A68' }[s]);
+}
+
+shell.onEstop = () => link.cmd('estop');
+shell.onReset = () => link.cmd('reset');
+
+// Escenarios de demostración: teclas 1–5 (o desde el bus).
+const SC = ['normal', 'turbiedad', 'cloro', 'demanda', 'retrolavado'];
+addEventListener('keydown', (e) => {
+  const i = Number(e.key) - 1;
+  if (i >= 0 && i < SC.length) link.cmd('scenario', SC[i]);
+});
+</script>
+</body>
+</html>

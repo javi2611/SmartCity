@@ -1,0 +1,325 @@
+/* ============================================================
+   Sistema de diseño HMI — base ISA-101
+   Fondo neutro, equipos en gris, color RESERVADO para estado.
+   Diseñado para 800x480 px. Sin scroll. Nunca.
+   ============================================================ */
+
+:root {
+  /* --- paleta --- */
+  --abismo:  #0B1014;
+  --panel:   #151C22;
+  --panel-2: #1B242C;
+  --acero:   #2A3641;
+  --acero-2: #38495A;
+  --niebla:  #8FA3B3;
+  --hueso:   #E8EFF4;
+
+  --nominal: #4FD1A5;
+  --alerta:  #F2A03D;
+  --critico: #FF5A52;
+  --inerte:  #4A5A68;
+
+  --accent:  #38C7D9;          /* lo sobreescribe cada sistema */
+
+  /* --- tipografía ---
+     Barlow Condensed / IBM Plex Mono / Inter si están instaladas;
+     si no, condensadas presentes en Raspberry Pi OS. Ver docs/fuentes.md */
+  --f-display: "Barlow Condensed", "Roboto Condensed", "DejaVu Sans Condensed",
+               "Liberation Sans Narrow", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "DejaVu Sans Mono", "Liberation Mono", monospace;
+  --f-ui: "Inter", system-ui, "Roboto", "DejaVu Sans", sans-serif;
+
+  /* --- rejilla de 8 --- */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+  --r: 6px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  width: 100%; height: 100%;
+  background: #05080a;
+  overflow: hidden;
+  font-family: var(--f-ui);
+  color: var(--hueso);
+  user-select: none;
+  cursor: default;
+}
+
+#fit { position: fixed; inset: 0; display: grid; place-items: center; }
+
+/* ---------- Marco de pantalla: 800x480 exactos ---------- */
+.screen {
+  width: 800px; height: 480px;
+  background: var(--abismo);
+  display: grid;
+  grid-template-rows: 6px 46px 1fr 56px;
+  transform-origin: center;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ============================================================
+   CINTA DE ESTADO — elemento firma
+   Late con el ritmo propio de cada proceso. Se lee desde lejos.
+   ============================================================ */
+.strip { position: relative; background: var(--acero); overflow: hidden; }
+.strip__fill {
+  position: absolute; inset: 0;
+  background: var(--st-color, var(--nominal));
+  opacity: .28;
+  transition: background .3s;
+}
+.strip__pulse {
+  position: absolute; top: 0; bottom: 0; width: 140px;
+  background: linear-gradient(90deg, transparent, var(--st-color, var(--nominal)), transparent);
+  will-change: transform;
+}
+.screen[data-state="off"] .strip__pulse { opacity: 0; }
+.screen[data-state="off"] .strip__fill { background: var(--inerte); opacity: .5; }
+
+/* ---------- Barra superior ---------- */
+.topbar {
+  display: flex; align-items: center; gap: var(--s3);
+  padding: 0 var(--s4);
+  background: var(--panel);
+  border-bottom: 1px solid var(--acero);
+}
+.topbar__mark { width: 10px; height: 10px; background: var(--accent); border-radius: 2px; flex: none; }
+.topbar__title { font-family: var(--f-display); font-size: 20px; font-weight: 700; letter-spacing: .04em; }
+.topbar__sub { font-family: var(--f-display); font-size: 14px; color: var(--niebla); letter-spacing: .02em; }
+.topbar__spacer { flex: 1; }
+.topbar__clock { font-family: var(--f-mono); font-size: 16px; color: var(--niebla); font-variant-numeric: tabular-nums; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 10px; border-radius: 12px;
+  font-family: var(--f-display); font-size: 13px; font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase;
+  background: var(--panel-2); color: var(--niebla);
+  border: 1px solid var(--acero);
+}
+.pill__dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pill--normal { color: var(--nominal); border-color: color-mix(in srgb, var(--nominal) 40%, transparent); }
+.pill--warn   { color: var(--alerta);  border-color: color-mix(in srgb, var(--alerta) 45%, transparent); }
+.pill--alarm  { color: var(--critico); border-color: color-mix(in srgb, var(--critico) 55%, transparent); animation: pulse 1s infinite; }
+.pill--trip, .pill--off { color: var(--inerte); }
+.pill--mode { font-size: 11px; letter-spacing: .12em; }
+
+@keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
+@keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: .3 } }
+
+/* ---------- Escenario ---------- */
+.stage { position: relative; overflow: hidden; }
+.view { position: absolute; inset: 0; padding: var(--s3) var(--s4); display: none; }
+.view.is-active { display: block; }
+
+/* ---------- Vista de tendencias: exactamente 3 tarjetas grandes ---------- */
+.trends { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s3); height: 100%; }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--acero);
+  border-radius: var(--r);
+  padding: var(--s2) var(--s3) var(--s3);
+  display: flex; flex-direction: column; min-height: 0;
+  position: relative;
+}
+.card__head { display: flex; align-items: baseline; gap: var(--s2); margin-bottom: 2px; }
+.card__title {
+  font-family: var(--f-display); font-size: 14px; font-weight: 600;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--niebla);
+}
+.card__badge { margin-left: auto; font-family: var(--f-mono); font-size: 11px; color: var(--inerte); }
+.card__body { flex: 1; min-height: 0; position: relative; }
+
+/* ---------- Lectura de valor ---------- */
+.readout { display: flex; align-items: baseline; gap: 4px; font-variant-numeric: tabular-nums; }
+.readout__v { font-family: var(--f-mono); font-size: 32px; font-weight: 500; line-height: 1; letter-spacing: -.02em; }
+.readout__v.sz-l { font-size: 44px; }
+.readout__v.sz-s { font-size: 22px; }
+.readout__u { font-family: var(--f-display); font-size: 14px; color: var(--niebla); }
+.readout__lbl {
+  font-family: var(--f-display); font-size: 12px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--niebla);
+}
+[data-s="normal"] .readout__v { color: var(--hueso); }
+[data-s="warn"]   .readout__v { color: var(--alerta); }
+[data-s="alarm"]  .readout__v { color: var(--critico); }
+[data-s="off"]    .readout__v,
+[data-s="trip"]   .readout__v { color: var(--inerte); }
+
+/* dato de mala calidad: atenuado + trama diagonal, nunca se confunde con uno sano */
+[data-q="stale"] .readout__v, [data-q="bad"] .readout__v {
+  color: var(--inerte);
+  background: repeating-linear-gradient(45deg, transparent 0 3px, rgba(143,163,179,.18) 3px 6px);
+}
+
+/* ---------- Estanque (DOM + CSS, barato en GPU) ---------- */
+.tank { position: relative; width: 100%; height: 100%; }
+.tank__vessel {
+  position: absolute; inset: 0;
+  border: 2px solid var(--acero-2);
+  border-radius: 4px 4px 10px 10px;
+  background: var(--abismo);
+  overflow: hidden;
+}
+.tank__liquid {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--lq, var(--accent)) 70%, transparent),
+    color-mix(in srgb, var(--lq, var(--accent)) 35%, transparent));
+  transition: height .4s ease-out, background .4s;
+  will-change: height;
+}
+.tank__wave {
+  position: absolute; left: -50%; top: -6px; width: 200%; height: 12px;
+  background: radial-gradient(ellipse 40px 8px at 50% 100%, var(--lq, var(--accent)), transparent 70%);
+  opacity: .8; will-change: transform;
+}
+.tank__grad { position: absolute; inset: 0; pointer-events: none; }
+.tank__grad i {
+  position: absolute; left: 0; width: 8px; height: 1px; background: var(--acero-2);
+}
+.tank__pct {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-family: var(--f-mono); font-size: 18px; text-shadow: 0 1px 4px #000;
+}
+
+/* ---------- Barra de nivel horizontal (químicos) ---------- */
+.meter { margin-bottom: 10px; }
+.meter__top { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
+.meter__name { font-family: var(--f-display); font-size: 13px; letter-spacing: .06em; color: var(--niebla); flex: 1; }
+.meter__val { font-family: var(--f-mono); font-size: 16px; font-variant-numeric: tabular-nums; }
+.meter__track {
+  position: relative; height: 12px; background: var(--abismo);
+  border: 1px solid var(--acero); border-radius: 3px; overflow: hidden;
+}
+.meter__band { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--nominal) 16%, transparent); }
+.meter__bar { position: absolute; top: 0; bottom: 0; left: 0; background: var(--nominal); transition: width .3s, background .3s; }
+.meter__mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--hueso); transition: left .3s; }
+
+/* ---------- Alarmas ---------- */
+.alarms { height: 100%; display: flex; flex-direction: column; gap: 6px; }
+.alarm-row {
+  display: grid; grid-template-columns: 44px 62px 1fr auto;
+  align-items: center; gap: var(--s3);
+  height: 52px; padding: 0 var(--s3); flex: none;
+  background: var(--panel); border-left: 4px solid var(--inerte); border-radius: 3px;
+}
+.alarm-row[data-prio="1"] { border-left-color: var(--critico); }
+.alarm-row[data-prio="2"] { border-left-color: var(--alerta); }
+.alarm-row[data-prio="3"] { border-left-color: var(--niebla); }
+.alarm-row.is-new[data-prio="1"] { animation: pulse 1s infinite; }
+.alarm-row__no { font-family: var(--f-mono); font-size: 12px; color: var(--inerte); }
+.alarm-row__t  { font-family: var(--f-mono); font-size: 13px; color: var(--niebla); }
+.alarm-row__m  { font-family: var(--f-display); font-size: 17px; letter-spacing: .02em; }
+.alarm-row.is-acked { opacity: .55; }
+.alarms__empty {
+  flex: 1; display: grid; place-items: center;
+  font-family: var(--f-display); font-size: 18px; letter-spacing: .1em; color: var(--inerte);
+}
+
+/* ---------- Barra inferior: pestañas + parada ---------- */
+.tabs {
+  display: flex; align-items: center; gap: var(--s2);
+  padding: 0 var(--s3); background: var(--panel);
+  border-top: 1px solid var(--acero);
+}
+.tab {
+  height: 40px; min-width: 118px; padding: 0 var(--s4);
+  background: transparent; border: 1px solid var(--acero); border-radius: var(--r);
+  color: var(--niebla); font-family: var(--f-display); font-size: 15px;
+  font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.tab.is-active { background: var(--panel-2); color: var(--hueso); border-color: var(--accent); }
+.tab__count {
+  min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
+  background: var(--critico); color: #10151a;
+  font-family: var(--f-mono); font-size: 12px;
+  display: inline-grid; place-items: center;
+}
+.tab__count[data-n="0"] { display: none; }
+.tabs__spacer { flex: 1; }
+
+/* ---------- Parada de emergencia (mantener 3 s) ---------- */
+.estop {
+  position: relative; height: 44px; min-width: 150px; padding: 0 var(--s4);
+  border-radius: var(--r); border: 2px solid var(--critico);
+  background: color-mix(in srgb, var(--critico) 12%, transparent);
+  color: var(--critico);
+  font-family: var(--f-display); font-size: 17px; font-weight: 700;
+  letter-spacing: .12em; text-transform: uppercase;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  overflow: hidden; touch-action: none;
+}
+.estop__fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0%;
+  background: var(--critico); opacity: .35;
+}
+.estop__label { position: relative; }
+.estop--reset { border-color: var(--nominal); color: var(--nominal); background: color-mix(in srgb, var(--nominal) 12%, transparent); }
+.estop--reset .estop__fill { background: var(--nominal); }
+
+/* ---------- Confirmación a pantalla completa ---------- */
+.confirm {
+  position: absolute; inset: 0; z-index: 50;
+  background: rgba(5,8,10,.94);
+  display: none; place-items: center; text-align: center;
+}
+.confirm.is-open { display: grid; }
+.confirm__box { width: 520px; }
+.confirm__title {
+  font-family: var(--f-display); font-size: 34px; font-weight: 700;
+  letter-spacing: .06em; color: var(--critico); margin-bottom: var(--s2);
+}
+.confirm__text { font-size: 15px; color: var(--niebla); margin-bottom: var(--s5); line-height: 1.5; }
+.confirm__count { font-family: var(--f-mono); font-size: 64px; color: var(--critico); margin-bottom: var(--s4); }
+.confirm__btn {
+  height: 52px; padding: 0 var(--s5); border-radius: var(--r);
+  border: 1px solid var(--acero-2); background: var(--panel);
+  color: var(--hueso); font-family: var(--f-display); font-size: 18px;
+  letter-spacing: .1em; text-transform: uppercase;
+}
+
+/* ---------- Banda de sistema detenido ---------- */
+.tripbar {
+  position: absolute; left: 0; right: 0; top: 0; height: 30px; z-index: 40;
+  background: repeating-linear-gradient(45deg, #2a1210 0 12px, #1a0d0c 12px 24px);
+  border-bottom: 1px solid var(--critico);
+  display: none; align-items: center; justify-content: center;
+  font-family: var(--f-display); font-size: 15px; font-weight: 700;
+  letter-spacing: .2em; color: var(--critico);
+}
+.screen[data-state="trip"] .tripbar, .screen[data-state="off"] .tripbar { display: flex; }
+
+/* ---------- Sinóptico ---------- */
+.synoptic { width: 100%; height: 100%; display: block; }
+.synoptic text { font-family: var(--f-display); fill: var(--niebla); letter-spacing: .04em; }
+.synoptic .val { font-family: var(--f-mono); fill: var(--hueso); font-variant-numeric: tabular-nums; }
+.pipe { stroke: var(--acero-2); fill: none; stroke-linecap: round; }
+.flow { fill: none; stroke-linecap: round; stroke-dasharray: 10 14; will-change: stroke-dashoffset; }
+.equip { fill: var(--panel-2); stroke: var(--acero-2); stroke-width: 1.5; }
+.lbl { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+
+.st-normal { color: var(--nominal); }
+.st-warn   { color: var(--alerta); }
+.st-alarm  { color: var(--critico); }
+.st-off    { color: var(--inerte); }
+
+/* ---------- Desconexión ---------- */
+.offline {
+  position: absolute; inset: 0; z-index: 60;
+  background: rgba(5,8,10,.9); display: none; place-items: center;
+  font-family: var(--f-display); font-size: 24px; letter-spacing: .1em; color: var(--alerta);
+}
+.offline.is-open { display: grid; }
+
+/* ---------- Accesibilidad ---------- */
+button:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .strip__pulse { display: none; }
+  * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

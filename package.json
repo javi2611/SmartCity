@@ -1,0 +1,15 @@
+{
+  "name": "maqueta-infra",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Maqueta de infraestructura critica: cuatro HMI de simulacion",
+  "scripts": {
+    "bus": "node services/bus/server.js",
+    "agua": "PORT=8083 BUS_URL=ws://localhost:9001 node apps/agua/index.js",
+    "electrico": "PORT=8081 BUS_URL=ws://localhost:9001 node apps/electrico/index.js",
+    "gas": "PORT=8082 BUS_URL=ws://localhost:9001 node apps/gas/index.js",
+    "telecom": "PORT=8084 BUS_URL=ws://localhost:9001 node apps/telecom/index.js"
+  },
+  "engines": { "node": ">=20" }
+}

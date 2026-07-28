@@ -1,0 +1,71 @@
+# Maqueta de infraestructura crítica — cuatro HMI + bus + lanzador.
+# Construir para Raspberry Pi:  docker compose build   (en la Pi)
+#   o desde el PC:              docker buildx bake --set '*.platform=linux/arm64'
+
+x-app: &app
+  restart: unless-stopped
+  depends_on:
+    bus:
+      condition: service_started
+  environment: &env
+    BUS_URL: ws://bus:9001
+    SIM_RATE_HZ: "5"        # frecuencia de simulación
+    TIME_SCALE: "24"        # 1 h real = 24 h simuladas
+  deploy:
+    resources:
+      limits:
+        cpus: "0.60"
+        memory: 192M
+  logging:
+    driver: json-file
+    options: { max-size: "5m", max-file: "3" }
+
+services:
+  bus:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.bus
+    ports: ["9001:9001"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "3" }
+
+  electrico:
+    <<: *app
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.app
+      args: { APP: electrico }
+    ports: ["8081:8080"]
+
+  gas:
+    <<: *app
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.app
+      args: { APP: gas }
+    ports: ["8082:8080"]
+
+  agua:
+    <<: *app
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.app
+      args: { APP: agua }
+    ports: ["8083:8080"]
+
+  telecom:
+    <<: *app
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.app
+      args: { APP: telecom }
+    ports: ["8084:8080"]
+
+  launcher:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.launcher
+    ports: ["8080:8080"]
+    restart: unless-stopped

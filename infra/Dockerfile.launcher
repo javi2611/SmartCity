@@ -1,0 +1,9 @@
+FROM node:22-alpine
+ENV NODE_ENV=production PORT=8080
+WORKDIR /srv
+COPY package.json ./
+COPY launcher ./launcher
+RUN addgroup -S hmi && adduser -S hmi -G hmi && chown -R hmi:hmi /srv
+USER hmi
+EXPOSE 8080
+CMD ["node", "launcher/server.js"]

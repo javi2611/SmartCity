@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=800,initial-scale=1,user-scalable=no">
+<title>HMI · Almacenamiento y distribución de gas</title>
+<link rel="stylesheet" href="/ui/hmi.css">
+<style>
+  .inv { display: flex; flex-direction: column; height: 100%; gap: 6px; }
+  .inv__spheres { display: flex; gap: 8px; flex: 1; min-height: 0; }
+  .inv__spheres > div { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+  .inv__spheres .tank { flex: 1; min-height: 0; }
+  .tank-lbl { font-family: var(--f-display); font-size: 11px; letter-spacing: .07em;
+              color: var(--niebla); text-align: center; text-transform: uppercase; }
+  .kv { display: flex; justify-content: space-between; align-items: baseline;
+        font-family: var(--f-display); font-size: 12px; color: var(--niebla);
+        letter-spacing: .06em; text-transform: uppercase; }
+  .kv b { font-family: var(--f-mono); font-size: 17px; color: var(--hueso); font-weight: 500; }
+  .legend { display: flex; gap: 9px; font-family: var(--f-display); font-size: 11px;
+            letter-spacing: .05em; color: var(--niebla); text-transform: uppercase; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; }
+  .flowbig { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 4px; }
+</style>
+</head>
+<body>
+<script type="module">
+import { mountShell, connect, Chart, Tank, Meter, renderAlarms, raf, fmt } from '/ui/hmi.js';
+
+const shell = mountShell({ sys: 'gas', views: [
+  { id: 'sinoptico', label: 'Sinóptico' },
+  { id: 'tendencias', label: 'Tendencias' },
+  { id: 'alarmas', label: 'Alarmas' }]});
+
+/* ===================== SINÓPTICO ===================== */
+shell.view('sinoptico').innerHTML = `
+<svg class="synoptic" viewBox="0 0 768 348">
+  <defs>
+    <radialGradient id="sph" cx="35%" cy="30%">
+      <stop offset="0" stop-color="#2E3D49"/><stop offset="1" stop-color="#141C23"/>
+    </radialGradient>
+  </defs>
+
+  <!-- esferas de GLP -->
+  <g id="esferas"></g>
+  <text class="lbl" x="96" y="140" text-anchor="middle">Esferas GLP</text>
+
+  <!-- tanque criogénico GNL -->
+  <rect class="equip" x="30" y="188" width="70" height="86" rx="14"/>
+  <clipPath id="cl-gnl"><rect x="32" y="190" width="66" height="82" rx="13"/></clipPath>
+  <g clip-path="url(#cl-gnl)"><rect id="gnl-lq" x="32" y="220" width="66" height="52" fill="#4F9BE8" opacity=".45"/></g>
+  <text class="lbl" x="65" y="288" text-anchor="middle">GNL</text>
+  <text class="val" id="v-gnl" x="65" y="304" text-anchor="middle" font-size="13">––</text>
+  <text class="val" id="v-gnlt" x="65" y="180" text-anchor="middle" font-size="12" fill="#8FA3B3">––</text>
+
+  <!-- colectores hacia la ERM -->
+  <path class="pipe" d="M158 96 H196 V212 H236" stroke-width="7"/>
+  <path class="flow f-a" d="M158 96 H196 V212 H236" stroke-width="4"/>
+  <path class="pipe" d="M100 231 H236" stroke-width="7"/>
+  <path class="flow f-a" d="M100 231 H236" stroke-width="4"/>
+
+  <!-- válvula de bloqueo MV-110 -->
+  <g id="mv110">
+    <path d="M204 202 L224 222 M224 202 L204 222" stroke="#4FD1A5" stroke-width="3" id="mv110-x"/>
+    <circle cx="214" cy="212" r="13" fill="none" stroke="#38495A" stroke-width="1.5"/>
+  </g>
+  <text class="lbl" x="214" y="192" text-anchor="middle">MV-110</text>
+
+  <!-- ERM: estación de regulación y medición -->
+  <rect class="equip" x="236" y="184" width="106" height="70" rx="3"/>
+  <path d="M252 219 h24 l10 -14 v28 l10 -14 h24" stroke="#8FA3B3" stroke-width="1.6" fill="none"/>
+  <text class="lbl" x="289" y="270" text-anchor="middle">ERM · regulación</text>
+  <circle id="odor" cx="289" cy="168" r="7" fill="#4F9BE8"/>
+  <text class="lbl" x="289" y="152" text-anchor="middle">Odorización</text>
+
+  <!-- red: alta → media → baja -->
+  <path class="pipe" d="M342 219 H430" stroke-width="7"/><path class="flow f-a" d="M342 219 H430" stroke-width="4"/>
+  <rect class="equip" x="430" y="200" width="40" height="38" rx="3"/>
+  <text class="lbl" x="450" y="254" text-anchor="middle">RED-1</text>
+  <path class="pipe" d="M470 219 H556" stroke-width="6"/><path class="flow f-m" d="M470 219 H556" stroke-width="3.5"/>
+  <rect class="equip" x="556" y="202" width="36" height="34" rx="3"/>
+  <text class="lbl" x="574" y="254" text-anchor="middle">RED-2</text>
+  <path class="pipe" d="M592 219 H700" stroke-width="5"/><path class="flow f-b" d="M592 219 H700" stroke-width="3"/>
+  <g id="mv120">
+    <path d="M628 211 L644 227 M644 211 L628 227" stroke="#4FD1A5" stroke-width="2.6" id="mv120-x"/>
+    <circle cx="636" cy="219" r="11" fill="none" stroke="#38495A" stroke-width="1.4"/>
+  </g>
+  <path d="M700 205 h34 v28 h-34 z" class="equip"/>
+  <text class="lbl" x="717" y="252" text-anchor="middle">Consumo</text>
+
+  <!-- presiones -->
+  <text class="lbl" x="386" y="200">Alta</text><text class="val" id="p-a" x="386" y="184" font-size="15">––</text>
+  <text class="lbl" x="513" y="200">Media</text><text class="val" id="p-m" x="513" y="184" font-size="15">––</text>
+  <text class="lbl" x="646" y="200">Baja</text><text class="val" id="p-b" x="646" y="184" font-size="15">––</text>
+
+  <!-- antorcha -->
+  <path class="pipe" d="M342 200 V128 H392" stroke-width="4"/>
+  <rect class="equip" x="392" y="60" width="22" height="72" rx="2"/>
+  <g id="flare" opacity="0">
+    <path d="M403 58 Q393 38 403 18 Q413 38 403 58 Z" fill="#F2A03D"/>
+    <path d="M403 52 Q397 38 403 26 Q409 38 403 52 Z" fill="#FFD08A"/>
+  </g>
+  <text class="lbl" x="403" y="148" text-anchor="middle">Antorcha</text>
+
+  <!-- detectores de gas -->
+  <g id="dets">
+    <circle class="det" cx="180" cy="300" r="6" fill="#4FD1A5"/>
+    <circle class="det" cx="300" cy="300" r="6" fill="#4FD1A5"/>
+    <circle class="det" cx="420" cy="300" r="6" fill="#4FD1A5"/>
+  </g>
+  <text class="lbl" x="180" y="322">Detectores %LEL</text>
+  <text class="val" id="v-lel" x="330" y="322" font-size="14">––</text>
+
+  <text class="lbl" x="560" y="300">Caudal</text>
+  <text class="val" id="v-q" x="560" y="322" font-size="18">––</text>
+  <text class="lbl" x="660" y="300">Autonomía</text>
+  <text class="val" id="v-aut" x="660" y="322" font-size="18">––</text>
+</svg>`;
+
+const svg = shell.view('sinoptico').querySelector('svg');
+const $ = (id) => svg.querySelector('#' + id);
+{
+  let h = '';
+  for (let i = 0; i < 3; i++) {
+    const cx = 40 + i * 56;
+    h += `<circle cx="${cx}" cy="86" r="25" fill="url(#sph)" stroke="#38495A" stroke-width="1.5"/>
+          <clipPath id="cl-e${i}"><circle cx="${cx}" cy="86" r="24"/></clipPath>
+          <g clip-path="url(#cl-e${i})"><rect id="e-lq-${i}" x="${cx - 25}" y="80" width="50" height="31" fill="#4F9BE8" opacity=".5"/></g>
+          <text class="val" id="e-t-${i}" x="${cx}" y="91" text-anchor="middle" font-size="12">––</text>
+          <path class="pipe" d="M${cx} 111 V128" stroke-width="4"/>`;
+  }
+  h += `<path class="pipe" d="M40 128 H152 V96 H158" stroke-width="5"/>`;
+  $('esferas').innerHTML = h;
+}
+
+/* ===================== TENDENCIAS ===================== */
+shell.view('tendencias').innerHTML = `
+<div class="trends">
+  <section class="card">
+    <div class="card__head"><span class="card__title">Inventario</span>
+      <span class="card__badge" id="b-ton">–– t</span></div>
+    <div class="inv">
+      <div class="inv__spheres">
+        <div><div class="tank" id="tk0"></div><div class="tank-lbl">S-01</div></div>
+        <div><div class="tank" id="tk1"></div><div class="tank-lbl">S-02</div></div>
+        <div><div class="tank" id="tk2"></div><div class="tank-lbl">S-03</div></div>
+        <div><div class="tank" id="tk3"></div><div class="tank-lbl">GNL</div></div>
+      </div>
+      <div class="kv"><span>Autonomía</span><b id="k-aut">––</b></div>
+      <div class="kv"><span>Temp. GNL</span><b id="k-gnlt">––</b></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><span class="card__title">Presión de red</span>
+      <span class="card__badge">% del nominal</span></div>
+    <div id="p-meters"></div>
+    <div class="legend"><span><i style="background:#4F9BE8"></i>Alta</span><span><i style="background:#4FD1A5"></i>Media</span><span><i style="background:#A98BF0"></i>Baja</span></div>
+    <div class="card__body" id="c-p"></div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><span class="card__title">Caudal y consumo</span>
+      <span class="card__badge" id="b-lel">–– %LEL</span></div>
+    <div class="flowbig" data-tag="FIT-210.PV" data-dec="0">
+      <span class="readout__v sz-l">––</span><span class="readout__u">Nm³/h</span>
+    </div>
+    <div class="kv"><span>Acumulado del día</span><b id="k-tot">––</b></div>
+    <div class="kv"><span>Odorizante</span><b id="k-odor">––</b></div>
+    <div class="card__body" id="c-q"></div>
+  </section>
+</div>`;
+
+const tanks = [0, 1, 2, 3].map((i) => new Tank(document.getElementById('tk' + i), { color: '#4F9BE8' }));
+const pm = document.getElementById('p-meters');
+const meters = {
+  a: new Meter(pm, { name: 'Alta', unit: 'bar', min: 0, max: 34, band: [21, 28], dec: 1 }),
+  m: new Meter(pm, { name: 'Media', unit: 'bar', min: 0, max: 6, band: [3.2, 4.8], dec: 2 }),
+  b: new Meter(pm, { name: 'Baja', unit: 'mbar', min: 0, max: 34, band: [19, 26], dec: 0 }),
+};
+const cP = new Chart(document.getElementById('c-p'), {
+  series: [{ key: 'a', color: '#4F9BE8' }, { key: 'm', color: '#4FD1A5' }, { key: 'b', color: '#A98BF0', width: 1.5 }],
+  y: { min: 0, max: 140 },
+  bands: [{ from: 85, to: 115, color: 'rgba(79,209,165,.10)' }],
+  lines: [{ at: 120, color: '#FF5A52' }],
+});
+const cQ = new Chart(document.getElementById('c-q'), {
+  series: [{ key: 'q', color: '#4F9BE8', type: 'area' }], y: { min: 0, auto: true },
+});
+
+/* ===================== animación ===================== */
+const fa = [...svg.querySelectorAll('.f-a')], fm = [...svg.querySelectorAll('.f-m')], fb = [...svg.querySelectorAll('.f-b')];
+let off = 0, spd = 60, flare = 0, ph = 0, lel = 0;
+raf((dt) => {
+  off -= spd * dt;
+  for (const p of [...fa, ...fm, ...fb]) p.style.strokeDashoffset = off;
+  ph += dt;
+  // llama de la antorcha: parpadeo orgánico
+  const g = $('flare');
+  g.setAttribute('opacity', flare);
+  const k = 1 + Math.sin(ph * 9) * 0.07 * flare + Math.sin(ph * 21) * 0.04 * flare;
+  g.setAttribute('transform', `translate(403 58) scale(${k.toFixed(3)} ${(k * (0.6 + flare * 0.7)).toFixed(3)}) translate(-403 -58)`);
+  // detectores: pulso cuando hay gas
+  const on = lel > 10;
+  const a = on ? 0.35 + 0.65 * Math.abs(Math.sin(ph * 3.2)) : 1;
+  for (const d of svg.querySelectorAll('.det')) {
+    d.setAttribute('opacity', a);
+    d.setAttribute('fill', lel > 20 ? '#FF5A52' : lel > 10 ? '#F2A03D' : '#4FD1A5');
+  }
+});
+
+/* ===================== telemetría ===================== */
+const alarmView = shell.view('alarmas');
+const link = connect({
+  onStatus: (s) => shell.setOffline(s !== 'online'),
+  onFrame(f) {
+    const T = f.tags, v = (k) => T[k]?.v ?? 0, st = (k) => T[k]?.s ?? 'normal';
+    shell.setState(f.state); shell.setMode(f.mode); shell.setClock(f.simTime);
+    shell.setTripped(f.estop >= 0); shell.setAlarmCount(f.alarms.length);
+    shell.setPulse(f.estop >= 0 ? 0 : 30 + (v('PT-202.PV') / 5) * 220);
+
+    const q = v('FIT-210.PV');
+    spd = f.estop >= 0 ? 0 : 15 + (q / 12000) * 130;
+    lel = v('AIT-220.LEL');
+    flare = Number(v('FLARE.ST')) || 0;
+
+    const col = f.estop >= 0 ? '#4A5A68' : '#4F9BE8';
+    for (const p of [...fa, ...fm, ...fb]) p.style.stroke = col;
+
+    const lv = [v('TK-S01.LVL'), v('TK-S02.LVL'), v('TK-S03.LVL')];
+    const lvs = [st('TK-S01.LVL'), st('TK-S02.LVL'), st('TK-S03.LVL')];
+    for (let i = 0; i < 3; i++) {
+      const hh = 50 * (lv[i] / 100);
+      $('e-lq-' + i).setAttribute('y', 111 - hh);
+      $('e-lq-' + i).setAttribute('height', hh);
+      $('e-lq-' + i).setAttribute('fill', { normal: '#4F9BE8', warn: '#F2A03D', alarm: '#FF5A52' }[lvs[i]] ?? '#4A5A68');
+      $('e-t-' + i).textContent = fmt(lv[i], 0) + '%';
+      tanks[i].set(lv[i], lvs[i], 0.25);
+    }
+    const gh = 82 * (v('TK-GNL.LVL') / 100);
+    $('gnl-lq').setAttribute('y', 272 - gh);
+    $('gnl-lq').setAttribute('height', gh);
+    tanks[3].set(v('TK-GNL.LVL'), st('TK-GNL.LVL'), 0.2);
+
+    const mv = String(v('MV.STATES') || '11');
+    $('mv110-x').setAttribute('stroke', mv[0] === '1' ? '#4FD1A5' : '#FF5A52');
+    $('mv110-x').setAttribute('transform', mv[0] === '1' ? '' : 'rotate(45 214 212)');
+    $('mv120-x').setAttribute('stroke', mv[1] === '1' ? '#4FD1A5' : '#FF5A52');
+    $('mv120-x').setAttribute('transform', mv[1] === '1' ? '' : 'rotate(45 636 219)');
+    $('odor').setAttribute('fill', st('AIT-230.ODOR') === 'normal' ? '#4F9BE8' : '#F2A03D');
+
+    $('v-gnl').textContent = fmt(v('TK-GNL.LVL'), 0) + ' %';
+    $('v-gnlt').textContent = fmt(v('TK-GNL.TEMP'), 1) + ' °C';
+    $('p-a').textContent = fmt(v('PT-201.PV'), 1) + ' bar';
+    $('p-m').textContent = fmt(v('PT-202.PV'), 2) + ' bar';
+    $('p-b').textContent = fmt(v('PT-203.PV'), 0) + ' mbar';
+    $('v-lel').textContent = fmt(lel, 1) + ' %LEL';
+    $('v-q').textContent = fmt(q, 0);
+    $('v-aut').textContent = fmt(v('SYS.AUTON'), 1) + ' d';
+    for (const [id, k] of [['p-a', 'PT-201.PV'], ['p-m', 'PT-202.PV'], ['p-b', 'PT-203.PV'], ['v-lel', 'AIT-220.LEL'], ['v-aut', 'SYS.AUTON']])
+      $(id).setAttribute('fill', { normal: '#E8EFF4', warn: '#F2A03D', alarm: '#FF5A52' }[st(k)] ?? '#4A5A68');
+
+    meters.a.set(v('PT-201.PV'), st('PT-201.PV'));
+    meters.m.set(v('PT-202.PV'), st('PT-202.PV'));
+    meters.b.set(v('PT-203.PV'), st('PT-203.PV'));
+    // en la tendencia las tres presiones van como % de su nominal: un solo eje legible
+    cP.push({ a: (v('PT-201.PV') / 25) * 100, m: (v('PT-202.PV') / 4) * 100, b: (v('PT-203.PV') / 22) * 100 });
+    cQ.push({ q });
+    document.getElementById('b-ton').textContent = fmt(v('SYS.TON'), 0) + ' t';
+    document.getElementById('b-lel').textContent = fmt(lel, 1) + ' %LEL';
+    document.getElementById('k-aut').textContent = fmt(v('SYS.AUTON'), 1) + ' días';
+    document.getElementById('k-gnlt').textContent = fmt(v('TK-GNL.TEMP'), 1) + ' °C';
+    document.getElementById('k-tot').textContent = fmt(v('FQI-210.TOT') / 1000, 1) + ' mil Nm³';
+    document.getElementById('k-odor').textContent = fmt(v('AIT-230.ODOR'), 1) + ' mg/m³';
+    document.querySelectorAll('[data-tag]').forEach((el) => {
+      const t = T[el.dataset.tag]; if (!t) return;
+      el.dataset.s = t.s; el.dataset.q = t.q;
+      el.querySelector('.readout__v').textContent = fmt(t.v, +(el.dataset.dec ?? 1));
+    });
+
+    renderAlarms(alarmView, f.alarms, (id) => link.cmd('ack', id));
+  },
+});
+shell.onEstop = () => link.cmd('estop');
+shell.onReset = () => link.cmd('reset');
+const SC = ['normal', 'fuga', 'sobrepresion', 'inventario', 'frio'];
+addEventListener('keydown', (e) => { const i = +e.key - 1; if (i >= 0 && i < SC.length) link.cmd('scenario', SC[i]); });
+</script>
+</body>
+</html>

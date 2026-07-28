@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=800,initial-scale=1,user-scalable=no">
+<title>Maqueta de infraestructura crítica</title>
+<link rel="stylesheet" href="/ui.css">
+</head>
+<body>
+<div id="fit"><div class="screen">
+  <div class="strip"></div>
+  <header>
+    <h1>Maqueta de infraestructura crítica</h1>
+    <span class="sub">Simulación · cuatro sistemas</span>
+    <span class="clock" id="clock">--:--</span>
+  </header>
+  <main class="grid" id="grid"></main>
+  <footer>Toque un sistema para abrir su tablero · rotación automática: <button id="rot">activar</button></footer>
+</div></div>
+<script>
+const SIS = [
+  { id:'electrico', n:'Eléctrico', d:'Generación y distribución', c:'#E9A13B', p:8081 },
+  { id:'gas',       n:'Gas',       d:'Almacenamiento y distribución', c:'#4F9BE8', p:8082 },
+  { id:'agua',      n:'Agua potable', d:'Las Vizcachas · Puente Alto', c:'#38C7D9', p:8083 },
+  { id:'telecom',   n:'Telecom',   d:'Emisión y recepción RF', c:'#A98BF0', p:8084 },
+];
+const host = location.hostname;
+const url = s => `http://${host}:${s.p}/`;
+document.getElementById('grid').innerHTML = SIS.map(s => `
+  <a class="tile" href="${url(s)}" style="--c:${s.c}">
+    <span class="dot"></span>
+    <span class="n">${s.n}</span>
+    <span class="d">${s.d}</span>
+    <span class="st" data-id="${s.id}">comprobando…</span>
+  </a>`).join('');
+
+// estado de cada contenedor
+async function ping() {
+  for (const s of SIS) {
+    const el = document.querySelector(`.st[data-id="${s.id}"]`);
+    try {
+      const r = await fetch(url(s) + 'health', { cache:'no-store' });
+      const j = await r.json();
+      el.textContent = `en línea · ${j.mode} · trama ${j.seq}`;
+      el.className = 'st ok';
+    } catch { el.textContent = 'sin respuesta'; el.className = 'st bad'; }
+  }
+}
+ping(); setInterval(ping, 5000);
+setInterval(() => {
+  const d = new Date();
+  clock.textContent = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}, 1000);
+
+// rotación automática entre los cuatro tableros
+let rot = null, i = 0;
+document.getElementById('rot').onclick = (e) => {
+  if (rot) { clearInterval(rot); rot = null; e.target.textContent = 'activar'; return; }
+  e.target.textContent = 'desactivar';
+  rot = setInterval(() => { location.href = url(SIS[i++ % SIS.length]); }, 20000);
+};
+const fit = () => document.querySelector('.screen').style.transform =
+  `scale(${Math.min(innerWidth/800, innerHeight/480)})`;
+addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>

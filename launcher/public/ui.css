@@ -1,0 +1,25 @@
+:root{--abismo:#0B1014;--panel:#151C22;--acero:#2A3641;--niebla:#8FA3B3;--hueso:#E8EFF4;--nominal:#4FD1A5;--critico:#FF5A52;
+--f-d:"Barlow Condensed","Roboto Condensed","DejaVu Sans Condensed","Liberation Sans Narrow",system-ui,sans-serif;
+--f-m:"IBM Plex Mono",ui-monospace,"DejaVu Sans Mono",monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#05080a;overflow:hidden;font-family:system-ui,sans-serif;color:var(--hueso);user-select:none}
+#fit{position:fixed;inset:0;display:grid;place-items:center}
+.screen{width:800px;height:480px;background:var(--abismo);display:grid;grid-template-rows:6px 62px 1fr 44px;transform-origin:center}
+.strip{background:linear-gradient(90deg,#E9A13B,#4F9BE8,#38C7D9,#A98BF0)}
+header{display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--panel);border-bottom:1px solid var(--acero)}
+h1{font-family:var(--f-d);font-size:26px;font-weight:700;letter-spacing:.03em}
+.sub{font-family:var(--f-d);font-size:15px;color:var(--niebla)}
+.clock{margin-left:auto;font-family:var(--f-m);font-size:18px;color:var(--niebla)}
+.grid{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:12px;padding:14px 20px}
+.tile{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:14px 18px;border-radius:8px;
+ background:var(--panel);border:1px solid var(--acero);border-left:5px solid var(--c);text-decoration:none;color:inherit}
+.tile:active{background:#1B242C}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--c);margin-bottom:6px}
+.n{font-family:var(--f-d);font-size:28px;font-weight:700;letter-spacing:.03em}
+.d{font-family:var(--f-d);font-size:15px;color:var(--niebla)}
+.st{font-family:var(--f-m);font-size:12px;color:var(--niebla);margin-top:8px}
+.st.ok{color:var(--nominal)} .st.bad{color:var(--critico)}
+footer{display:flex;align-items:center;justify-content:center;gap:10px;background:var(--panel);
+ border-top:1px solid var(--acero);font-family:var(--f-d);font-size:14px;letter-spacing:.06em;color:var(--niebla)}
+footer button{height:28px;padding:0 14px;border-radius:5px;border:1px solid var(--acero);background:transparent;
+ color:var(--hueso);font-family:var(--f-d);font-size:13px;letter-spacing:.08em;text-transform:uppercase}

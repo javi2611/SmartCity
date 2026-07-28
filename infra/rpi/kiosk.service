@@ -1,0 +1,20 @@
+[Unit]
+Description=HMI de maqueta en kiosco
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+# espera a que el contenedor responda antes de abrir el navegador
+ExecStartPre=/bin/sh -c 'until curl -sf http://localhost:8083/health >/dev/null; do sleep 2; done'
+ExecStart=/usr/bin/chromium-browser \
+  --kiosk --app=http://localhost:8083 \
+  --noerrdialogs --disable-infobars --incognito \
+  --disable-pinch --overscroll-history-navigation=0 \
+  --disable-features=TranslateUI \
+  --check-for-update-interval=31536000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

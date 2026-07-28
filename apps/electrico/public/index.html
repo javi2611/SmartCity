@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=800,initial-scale=1,user-scalable=no">
+<title>HMI · Generación y distribución eléctrica</title>
+<link rel="stylesheet" href="/ui/hmi.css">
+<style>
+  .gauge-wrap { display: flex; flex-direction: column; align-items: center; }
+  .gauge { width: 100%; max-width: 210px; }
+  .gauge .track { fill: none; stroke: var(--acero); stroke-width: 12; stroke-linecap: round; }
+  .gauge .band  { fill: none; stroke: color-mix(in srgb, var(--nominal) 40%, transparent); stroke-width: 12; }
+  .gauge .needle{ stroke: var(--hueso); stroke-width: 3; stroke-linecap: round; }
+  .gauge .arc   { fill: none; stroke: var(--nominal); stroke-width: 12; stroke-linecap: round; transition: stroke .3s; }
+  .vbars { display: flex; flex-direction: column; gap: 2px; }
+  .legend { display: flex; gap: 9px; font-family: var(--f-display); font-size: 11px;
+            letter-spacing: .05em; color: var(--niebla); text-transform: uppercase; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; }
+  .mini { display: flex; justify-content: space-between; font-family: var(--f-mono);
+          font-size: 12px; color: var(--niebla); margin-top: 2px; }
+</style>
+</head>
+<body>
+<script type="module">
+import { mountShell, connect, Chart, Meter, renderAlarms, raf, fmt } from '/ui/hmi.js';
+
+const shell = mountShell({ sys: 'electrico', views: [
+  { id: 'sinoptico', label: 'Unifilar' },
+  { id: 'tendencias', label: 'Tendencias' },
+  { id: 'alarmas', label: 'Alarmas' }]});
+
+/* ===================== SINÓPTICO: diagrama unifilar ===================== */
+shell.view('sinoptico').innerHTML = `
+<svg class="synoptic" viewBox="0 0 768 348">
+  <!-- generadores -->
+  <g id="g-solar">
+    <rect class="equip" x="16" y="44" width="76" height="42" rx="3"/>
+    <path d="M24 78 L40 52 L56 78 M44 78 L60 52 L76 78" stroke="#38495A" stroke-width="1.4" fill="none"/>
+    <circle id="sun" cx="84" cy="52" r="6" fill="#E9A13B"/>
+    <text class="lbl" x="54" y="100" text-anchor="middle">Solar</text>
+    <text class="val" id="v-sol" x="54" y="36" text-anchor="middle" font-size="15">––</text>
+  </g>
+  <g id="g-hidro">
+    <rect class="equip" x="16" y="152" width="76" height="46" rx="3"/>
+    <circle id="rotor" cx="54" cy="175" r="15" fill="none" stroke="#38495A" stroke-width="2"/>
+    <path id="rotor-b" d="M54 160 V190 M39 175 H69" stroke="#8FA3B3" stroke-width="2"/>
+    <text class="lbl" x="54" y="212" text-anchor="middle">Hidro</text>
+    <text class="val" id="v-hid" x="54" y="144" text-anchor="middle" font-size="15">––</text>
+  </g>
+  <g id="g-term">
+    <rect class="equip" x="16" y="256" width="76" height="42" rx="3"/>
+    <path d="M30 288 Q38 272 46 288 Q54 272 62 288" stroke="#8FA3B3" stroke-width="1.6" fill="none"/>
+    <circle id="flame" cx="76" cy="277" r="5" fill="#E9A13B"/>
+    <text class="lbl" x="54" y="312" text-anchor="middle">Turbina gas</text>
+    <text class="val" id="v-ter" x="54" y="248" text-anchor="middle" font-size="15">––</text>
+  </g>
+
+  <!-- conexiones a barra 13,8 kV -->
+  <path class="pipe" d="M92 65 H140" stroke-width="4"/><path class="flow f-g" d="M92 65 H140" stroke-width="3"/>
+  <path class="pipe" d="M92 175 H140" stroke-width="4"/><path class="flow f-g" d="M92 175 H140" stroke-width="3"/>
+  <path class="pipe" d="M92 277 H140" stroke-width="4"/><path class="flow f-g" d="M92 277 H140" stroke-width="3"/>
+
+  <!-- barra 13,8 kV -->
+  <rect id="bus138" x="136" y="52" width="7" height="238" fill="#38495A" rx="2"/>
+  <text class="lbl" x="140" y="42" text-anchor="middle">13,8 kV</text>
+  <text class="val" id="v-b138" x="140" y="306" text-anchor="middle" font-size="12">––</text>
+
+  <!-- transformador elevador -->
+  <path class="pipe" d="M143 175 H176" stroke-width="4"/><path class="flow f-g" d="M143 175 H176" stroke-width="3"/>
+  <circle class="equip" cx="192" cy="167" r="17"/><circle class="equip" cx="192" cy="185" r="17"/>
+  <text class="lbl" x="192" y="130" text-anchor="middle">TR-01</text>
+  <text class="val" id="v-tr" x="192" y="146" text-anchor="middle" font-size="12">––</text>
+
+  <!-- línea 220 kV -->
+  <path class="pipe" d="M209 175 H420" stroke-width="6"/>
+  <path class="flow f-l" d="M209 175 H420" stroke-width="4"/>
+  <path d="M262 175 L262 150 M252 150 H272 M254 143 H270" stroke="#2A3641" stroke-width="1.4" fill="none"/>
+  <path d="M352 175 L352 150 M342 150 H362 M344 143 H360" stroke="#2A3641" stroke-width="1.4" fill="none"/>
+  <text class="lbl" x="310" y="200" text-anchor="middle">Línea 220 kV</text>
+  <text class="val" id="v-ln" x="310" y="218" text-anchor="middle" font-size="13">––</text>
+
+  <!-- subestación + interruptor principal -->
+  <rect class="equip" x="420" y="146" width="60" height="58" rx="3"/>
+  <text class="lbl" x="450" y="138" text-anchor="middle">S/E</text>
+  <rect id="cb-main" x="492" y="164" width="20" height="22" rx="2" fill="#4FD1A5" stroke="#38495A" stroke-width="1.5"/>
+  <text class="lbl" x="502" y="206" text-anchor="middle">52-1</text>
+
+  <!-- barra de distribución -->
+  <rect x="536" y="60" width="7" height="230" fill="#38495A" rx="2"/>
+  <path class="pipe" d="M512 175 H540" stroke-width="5"/><path class="flow f-l" d="M512 175 H540" stroke-width="3.5"/>
+
+  <!-- alimentadores -->
+  <g id="feeders"></g>
+
+  <!-- indicadores -->
+  <text class="lbl" x="640" y="326">Evento</text>
+  <text class="val" id="v-ev" x="690" y="326" font-size="13" fill="#8FA3B3" text-anchor="middle">––</text>
+  <text class="lbl" x="16" y="326">Reserva rotante</text>
+  <text class="val" id="v-res" x="130" y="326" font-size="13">––</text>
+</svg>`;
+
+const svg = shell.view('sinoptico').querySelector('svg');
+const $ = (id) => svg.querySelector('#' + id);
+{
+  let h = '';
+  [90, 175, 260].forEach((y, i) => {
+    h += `<path class="pipe" d="M543 ${y} H700" stroke-width="4"/>
+          <path class="flow f-f" id="ff-${i}" d="M543 ${y} H700" stroke-width="3"/>
+          <rect id="cb-${i}" x="576" y="${y - 10}" width="18" height="20" rx="2" fill="#4FD1A5" stroke="#38495A" stroke-width="1.4"/>
+          <rect class="equip" x="700" y="${y - 16}" width="46" height="32" rx="3"/>
+          <text class="lbl" x="723" y="${y + 30}" text-anchor="middle">Alim. ${i + 1}</text>
+          <text class="val" id="vf-${i}" x="723" y="${y + 5}" text-anchor="middle" font-size="13">––</text>`;
+  });
+  $('feeders').innerHTML = h;
+}
+
+/* ===================== TENDENCIAS ===================== */
+shell.view('tendencias').innerHTML = `
+<div class="trends">
+  <section class="card">
+    <div class="card__head"><span class="card__title">Generación y demanda</span>
+      <span class="card__badge" id="b-res">–– MW</span></div>
+    <div class="legend"><span><i style="background:#4FD1A5"></i>Hidro</span><span><i style="background:#E9A13B"></i>Solar</span><span><i style="background:#7FB2E5"></i>Gas</span><span><i style="background:#FF5A52"></i>Demanda</span></div>
+    <div class="card__body" id="c-gen"></div>
+    <div class="mini"><span id="m-gen">–– MW gen</span><span id="m-load">–– MW carga</span></div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><span class="card__title">Frecuencia de red</span>
+      <span class="card__badge">50 Hz</span></div>
+    <div class="gauge-wrap">
+      <svg class="gauge" viewBox="0 0 200 116">
+        <path class="track" d="M20 104 A82 82 0 0 1 180 104"/>
+        <path class="band"  d="M92.4 22.5 A82 82 0 0 1 107.6 22.5"/>
+        <path class="arc" id="g-arc" d="M20 104 A82 82 0 0 1 180 104" stroke-dasharray="258" stroke-dashoffset="129"/>
+        <line class="needle" id="g-needle" x1="100" y1="104" x2="100" y2="34"/>
+        <circle cx="100" cy="104" r="5" fill="var(--hueso)"/>
+        <text x="20" y="114" font-size="10" fill="var(--inerte)" font-family="var(--f-mono)">49,0</text>
+        <text x="180" y="114" font-size="10" fill="var(--inerte)" font-family="var(--f-mono)" text-anchor="end">51,0</text>
+      </svg>
+      <div class="readout" data-tag="SYS.FREQ" data-dec="3" style="margin-top:-6px">
+        <span class="readout__v sz-l" id="f-val">––</span><span class="readout__u">Hz</span>
+      </div>
+    </div>
+    <div class="card__body" id="c-freq"></div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><span class="card__title">Tensiones y carga</span>
+      <span class="card__badge" id="b-pf">cos φ ––</span></div>
+    <div id="v-meters"></div>
+    <div class="legend"><span><i style="background:#38C7D9"></i>220 kV</span><span><i style="background:#A98BF0"></i>Carga línea %</span></div>
+    <div class="card__body" id="c-v"></div>
+  </section>
+</div>`;
+
+const mv = document.getElementById('v-meters');
+const meters = {
+  v220: new Meter(mv, { name: 'Barra 220 kV', unit: 'kV', min: 200, max: 240, band: [213.4, 226.6], dec: 1 }),
+  v138: new Meter(mv, { name: 'Barra 13,8 kV', unit: 'kV', min: 12.5, max: 15, band: [13.4, 14.2], dec: 2 }),
+  ln:   new Meter(mv, { name: 'Carga de línea', unit: '%', min: 0, max: 120, band: [0, 80], dec: 0 }),
+  tr:   new Meter(mv, { name: 'Transformador', unit: '%', min: 0, max: 120, band: [0, 85], dec: 0 }),
+};
+const cGen = new Chart(document.getElementById('c-gen'), {
+  stack: true,
+  series: [
+    { key: 'hid', color: '#4FD1A5', type: 'area' },
+    { key: 'sol', color: '#E9A13B', type: 'area' },
+    { key: 'ter', color: '#7FB2E5', type: 'area' },
+  ], y: { min: 0, max: 90 },
+});
+const cGenLoad = new Chart(document.getElementById('c-gen'), {
+  series: [{ key: 'load', color: '#FF5A52', width: 1.6 }], y: { min: 0, max: 90 },
+});
+const cFreq = new Chart(document.getElementById('c-freq'), {
+  series: [{ key: 'f', color: '#E9A13B' }], y: { min: 49.3, max: 50.7 },
+  bands: [{ from: 49.8, to: 50.2, color: 'rgba(79,209,165,.12)' }],
+  lines: [{ at: 50, color: '#4A5A68', dash: [2, 3] }],
+});
+const cV = new Chart(document.getElementById('c-v'), {
+  series: [{ key: 'v', color: '#38C7D9' }, { key: 'ln', color: '#A98BF0', width: 1.5 }],
+  y: { auto: true },
+});
+
+/* ===================== animación ===================== */
+const fg = [...svg.querySelectorAll('.f-g')], fl = [...svg.querySelectorAll('.f-l')];
+const ff = [0, 1, 2].map((i) => $('ff-' + i));
+let off = 0, spd = 60, rot = 0, sunOn = true;
+raf((dt) => {
+  off -= spd * dt;
+  for (const p of [...fg, ...fl, ...ff]) p.style.strokeDashoffset = off;
+  rot += spd * dt * 2.2;
+  $('rotor-b').setAttribute('transform', `rotate(${rot} 54 175)`);
+});
+
+/* ===================== telemetría ===================== */
+const alarmView = shell.view('alarmas');
+const link = connect({
+  onStatus: (s) => shell.setOffline(s !== 'online'),
+  onFrame(f) {
+    const T = f.tags, v = (k) => T[k]?.v ?? 0, st = (k) => T[k]?.s ?? 'normal';
+    shell.setState(f.state); shell.setMode(f.mode); shell.setClock(f.simTime);
+    shell.setTripped(f.estop >= 0); shell.setAlarmCount(f.alarms.length);
+    // la cinta late con la frecuencia: se detiene si el sistema cae
+    shell.setPulse(f.estop >= 0 ? 0 : 60 + (v('SYS.FREQ') - 49.5) * 300);
+
+    const gen = v('SYS.GEN'), load = v('SYS.LOAD');
+    spd = f.estop >= 0 ? 0 : 20 + (gen / 80) * 120;
+    const cl = st('LN-220.LOAD');
+    const colFlow = f.estop >= 0 ? '#4A5A68'
+      : cl === 'alarm' ? '#FF5A52' : cl === 'warn' ? '#F2A03D' : '#E9A13B';
+    for (const p of [...fg, ...fl, ...ff]) p.style.stroke = colFlow;
+
+    $('v-sol').textContent = fmt(v('GEN-S01.P'), 1) + ' MW';
+    $('v-hid').textContent = fmt(v('GEN-H01.P'), 1) + ' MW';
+    $('v-ter').textContent = fmt(v('GEN-T01.P'), 1) + ' MW';
+    $('v-b138').textContent = fmt(v('BUS-138.V'), 2) + ' kV';
+    $('v-tr').textContent = fmt(v('TR-01.LOAD'), 0) + ' %';
+    $('v-ln').textContent = fmt(v('LN-220.LOAD'), 0) + ' % · ' + fmt(v('BUS-220.V'), 0) + ' kV';
+    $('v-res').textContent = fmt(v('SYS.RESERVE'), 1) + ' MW';
+    $('v-ev').textContent = v('SYS.EVENT') || '––';
+    $('sun').setAttribute('fill', v('GEN-S01.P') > 0.5 ? '#E9A13B' : '#2A3641');
+    $('flame').setAttribute('fill', v('GEN-T01.P') > 0.5 ? '#E9A13B' : '#4A5A68');
+
+    const cb = String(v('CB.STATES') || '1111');
+    $('cb-main').setAttribute('fill', cb[3] === '1' ? '#4FD1A5' : 'transparent');
+    for (let i = 0; i < 3; i++) {
+      $('cb-' + i).setAttribute('fill', cb[i] === '1' ? '#4FD1A5' : 'transparent');
+      $('vf-' + i).textContent = fmt(v(`FDR-${i + 1}.P`), 1);
+      ff[i].style.opacity = cb[i] === '1' ? 1 : 0.15;
+    }
+
+    /* tendencias */
+    meters.v220.set(v('BUS-220.V'), st('BUS-220.V'));
+    meters.v138.set(v('BUS-138.V'), st('BUS-138.V'));
+    meters.ln.set(v('LN-220.LOAD'), st('LN-220.LOAD'));
+    meters.tr.set(v('TR-01.LOAD'), st('TR-01.LOAD'));
+    cGen.push({ hid: v('GEN-H01.P'), sol: v('GEN-S01.P'), ter: v('GEN-T01.P') });
+    cGenLoad.push({ load });
+    cFreq.push({ f: v('SYS.FREQ') });
+    cV.push({ v: v('BUS-220.V'), ln: v('LN-220.LOAD') });
+    document.getElementById('m-gen').textContent = fmt(gen, 1) + ' MW gen';
+    document.getElementById('m-load').textContent = fmt(load, 1) + ' MW carga';
+    document.getElementById('b-res').textContent = fmt(v('SYS.RESERVE'), 1) + ' MW';
+    document.getElementById('b-pf').textContent = 'cos φ ' + fmt(v('SYS.PF'), 3);
+
+    // aguja de frecuencia: 49,0–51,0 sobre un arco de 180°
+    const fr = Math.max(49, Math.min(51, v('SYS.FREQ')));
+    const ang = -90 + ((fr - 49) / 2) * 180;
+    document.getElementById('g-needle').setAttribute('transform', `rotate(${ang} 100 104)`);
+    const arc = document.getElementById('g-arc');
+    arc.setAttribute('stroke-dashoffset', 258 - ((fr - 49) / 2) * 258);
+    arc.style.stroke = { normal: 'var(--nominal)', warn: 'var(--alerta)', alarm: 'var(--critico)' }[st('SYS.FREQ')] ?? 'var(--inerte)';
+    const fv = document.getElementById('f-val');
+    fv.textContent = fmt(v('SYS.FREQ'), 3);
+    fv.parentElement.parentElement.dataset.s = st('SYS.FREQ');
+
+    renderAlarms(alarmView, f.alarms, (id) => link.cmd('ack', id));
+  },
+});
+shell.onEstop = () => link.cmd('estop');
+shell.onReset = () => link.cmd('reset');
+const SC = ['normal', 'perdida', 'nube', 'sobrecarga', 'edac'];
+addEventListener('keydown', (e) => { const i = +e.key - 1; if (i >= 0 && i < SC.length) link.cmd('scenario', SC[i]); });
+</script>
+</body>
+</html>

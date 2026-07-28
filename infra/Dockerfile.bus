@@ -1,0 +1,12 @@
+FROM node:22-alpine
+ENV NODE_ENV=production PORT=9001
+WORKDIR /srv
+COPY package.json ./
+COPY packages/server-core ./packages/server-core
+COPY services/bus ./services/bus
+RUN addgroup -S hmi && adduser -S hmi -G hmi && chown -R hmi:hmi /srv
+USER hmi
+EXPOSE 9001
+HEALTHCHECK --interval=20s --timeout=3s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:9001/health || exit 1
+CMD ["node", "services/bus/server.js"]

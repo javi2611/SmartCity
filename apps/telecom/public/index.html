@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=800,initial-scale=1,user-scalable=no">
+<title>HMI · Telecomunicaciones</title>
+<link rel="stylesheet" href="/ui/hmi.css">
+<style>
+  .spec { position: relative; width: 100%; height: 100%; }
+  .spec canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .spec__ax { position: absolute; left: 0; right: 0; bottom: -1px; display: flex;
+              justify-content: space-between; font-family: var(--f-mono);
+              font-size: 10px; color: var(--inerte); pointer-events: none; }
+  .kv { display: flex; justify-content: space-between; align-items: baseline;
+        font-family: var(--f-display); font-size: 12px; color: var(--niebla);
+        letter-spacing: .06em; text-transform: uppercase; }
+  .kv b { font-family: var(--f-mono); font-size: 16px; color: var(--hueso); font-weight: 500; }
+  .legend { display: flex; gap: 9px; font-family: var(--f-display); font-size: 11px;
+            letter-spacing: .05em; color: var(--niebla); text-transform: uppercase; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; }
+  .mod { font-family: var(--f-display); font-size: 13px; letter-spacing: .1em;
+         color: var(--accent); text-transform: uppercase; }
+</style>
+</head>
+<body>
+<script type="module">
+import { mountShell, connect, Chart, Meter, renderAlarms, raf, fmt, COLOR } from '/ui/hmi.js';
+
+const shell = mountShell({ sys: 'telecom', views: [
+  { id: 'sinoptico', label: 'Enlaces' },
+  { id: 'tendencias', label: 'Tendencias' },
+  { id: 'alarmas', label: 'Alarmas' }]});
+
+/* ===================== SINÓPTICO ===================== */
+shell.view('sinoptico').innerHTML = `
+<svg class="synoptic" viewBox="0 0 768 348">
+  <!-- torre 1 -->
+  <g id="tw1">
+    <path d="M96 208 L112 108 L128 208 M100 178 H124 M104 148 H120" stroke="#38495A" stroke-width="2.5" fill="none"/>
+    <circle cx="112" cy="100" r="5" fill="#A98BF0"/>
+    <text class="lbl" x="112" y="228" text-anchor="middle">EB-01</text>
+    <text class="val" id="v-r1" x="112" y="246" text-anchor="middle" font-size="13">––</text>
+  </g>
+  <!-- torre 2 -->
+  <g id="tw2">
+    <path d="M376 208 L392 96 L408 208 M380 174 H404 M384 140 H400" stroke="#38495A" stroke-width="2.5" fill="none"/>
+    <circle cx="392" cy="88" r="5" fill="#A98BF0"/>
+    <text class="lbl" x="392" y="228" text-anchor="middle">EB-02</text>
+    <text class="val" id="v-r2" x="392" y="246" text-anchor="middle" font-size="13">––</text>
+  </g>
+  <!-- torre 3 / 5,8 GHz -->
+  <g id="tw3">
+    <path d="M648 208 L664 118 L680 208 M652 182 H676" stroke="#38495A" stroke-width="2.5" fill="none"/>
+    <circle cx="664" cy="110" r="5" fill="#A98BF0"/>
+    <text class="lbl" x="664" y="228" text-anchor="middle">EB-03 · 5,8 GHz</text>
+    <text class="val" id="v-r3" x="664" y="246" text-anchor="middle" font-size="13">––</text>
+  </g>
+  <!-- satélite de respaldo -->
+  <g id="sat">
+    <rect class="equip" x="356" y="20" width="34" height="18" rx="3"/>
+    <path d="M348 24 h8 v10 h-8 z M390 24 h8 v10 h-8 z" fill="#2A3641"/>
+    <text class="lbl" x="373" y="14" text-anchor="middle">Respaldo satelital</text>
+  </g>
+
+  <!-- ondas -->
+  <g id="waves1"></g><g id="waves2"></g><g id="waves3"></g>
+
+  <!-- enlaces -->
+  <path id="lk1" d="M118 104 L386 92" stroke="#4FD1A5" stroke-width="2.5" fill="none"/>
+  <path id="lk3" d="M398 92 L658 114" stroke="#4FD1A5" stroke-width="2.5" fill="none"/>
+  <path id="lk4" d="M392 88 L373 40" stroke="#4A5A68" stroke-width="2" stroke-dasharray="5 5" fill="none"/>
+  <text class="lbl" id="l1" x="250" y="86" text-anchor="middle">–– dB</text>
+  <text class="lbl" id="l3" x="530" y="94" text-anchor="middle">–– dB</text>
+
+  <!-- fibra troncal -->
+  <path class="pipe" d="M112 268 H664" stroke-width="6"/>
+  <path class="flow f-fib" d="M112 268 H664" stroke-width="4"/>
+  <text class="lbl" x="330" y="290">Fibra troncal · núcleo</text>
+  <rect class="equip" x="336" y="300" width="96" height="34" rx="3"/>
+  <text class="val" id="v-thr" x="384" y="322" text-anchor="middle" font-size="15">––</text>
+
+  <!-- indicadores -->
+  <text class="lbl" x="16" y="300">Piso de ruido</text>
+  <text class="val" id="v-pis" x="16" y="322" font-size="16">––</text>
+  <text class="lbl" x="150" y="300">Modulación</text>
+  <text class="val" id="v-mod" x="150" y="322" font-size="16">––</text>
+  <text class="lbl" x="560" y="300">Latencia</text>
+  <text class="val" id="v-lat" x="560" y="322" font-size="16">––</text>
+  <text class="lbl" x="660" y="300">Evento</text>
+  <text class="val" id="v-ev" x="660" y="322" font-size="12" fill="#8FA3B3">––</text>
+</svg>`;
+
+const svg = shell.view('sinoptico').querySelector('svg');
+const $ = (id) => svg.querySelector('#' + id);
+// tres anillos por antena, expandiéndose
+for (const [g, cx, cy] of [['waves1', 112, 100], ['waves2', 392, 88], ['waves3', 664, 110]]) {
+  $(g).innerHTML = [0, 1, 2].map((i) =>
+    `<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="#A98BF0" stroke-width="1.5" opacity="0"/>`).join('');
+}
+const waveSets = ['waves1', 'waves2', 'waves3'].map((g) => [...$(g).children]);
+
+/* ===================== TENDENCIAS ===================== */
+shell.view('tendencias').innerHTML = `
+<div class="trends">
+  <section class="card">
+    <div class="card__head"><span class="card__title">Espectro en tiempo real</span>
+      <span class="card__badge" id="b-noise">–– dBm</span></div>
+    <div class="card__body spec" id="spec">
+      <canvas id="cv-spec"></canvas>
+      <div class="spec__ax"><span>2400</span><span>2450 MHz</span><span>2500</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><span class="card__title">Potencia y calidad</span>
+      <span class="card__badge mod" id="b-mod">––</span></div>
+    <div id="rf-meters"></div>
+    <div class="legend"><span><i style="background:#A98BF0"></i>SNR 1</span><span><i style="background:#4FD1A5"></i>SNR 2</span><span><i style="background:#F2A03D"></i>SNR 3</span></div>
+    <div class="card__body" id="c-snr"></div>
+  </section>
+
+  <section class="card">
+    <div class="card__head"><span class="card__title">Tráfico</span>
+      <span class="card__badge" id="b-uso">–– %</span></div>
+    <div class="kv"><span>Recepción</span><b id="k-rx">––</b></div>
+    <div class="kv"><span>Transmisión</span><b id="k-tx">––</b></div>
+    <div class="kv"><span>Latencia · jitter</span><b id="k-lat">––</b></div>
+    <div class="kv"><span>BER</span><b id="k-ber">––</b></div>
+    <div class="legend"><span><i style="background:#A98BF0"></i>RX</span><span><i style="background:#7FB2E5"></i>TX</span></div>
+    <div class="card__body" id="c-net"></div>
+  </section>
+</div>`;
+
+const rm = document.getElementById('rf-meters');
+const meters = {
+  r1: new Meter(rm, { name: 'RSSI EB-01', unit: 'dBm', min: -110, max: -40, band: [-78, -40], dec: 0 }),
+  r2: new Meter(rm, { name: 'RSSI EB-02', unit: 'dBm', min: -110, max: -40, band: [-78, -40], dec: 0 }),
+  r3: new Meter(rm, { name: 'RSSI 5,8 GHz', unit: 'dBm', min: -110, max: -40, band: [-78, -40], dec: 0 }),
+};
+const cSnr = new Chart(document.getElementById('c-snr'), {
+  series: [{ key: 's1', color: '#A98BF0' }, { key: 's2', color: '#4FD1A5' }, { key: 's3', color: '#F2A03D', width: 1.5 }],
+  y: { min: 0, max: 46 },
+  lines: [{ at: 14, color: '#F2A03D' }, { at: 8, color: '#FF5A52' }],
+});
+const cNet = new Chart(document.getElementById('c-net'), {
+  series: [{ key: 'rx', color: '#A98BF0', type: 'area' }, { key: 'tx', color: '#7FB2E5', width: 1.5 }],
+  y: { min: 0, auto: true },
+});
+
+/* ============================================================
+   Espectro + cascada.
+   El servidor manda el modelo de portadoras (unos 200 bytes);
+   el cliente sintetiza los bins y dibuja a 30 fps en canvas.
+   ============================================================ */
+const BINS = 220, F0 = 2400, F1 = 2500;
+const cv = document.getElementById('cv-spec');
+const cx2 = cv.getContext('2d', { alpha: false });
+let spec = { n: -104, c: [], j: null };
+let bins = new Float32Array(BINS).fill(-104);
+let W = 0, H = 0, HF = 0;
+
+function sizeSpec() {
+  const r = cv.parentElement.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.max(1, Math.round(r.width * dpr));
+  H = Math.max(1, Math.round(r.height * dpr));
+  cv.width = W; cv.height = H;
+  HF = Math.round(H * 0.5);            // mitad superior: FFT · inferior: cascada
+  cx2.fillStyle = '#0B1014'; cx2.fillRect(0, 0, W, H);
+}
+new ResizeObserver(sizeSpec).observe(cv.parentElement);
+sizeSpec();
+
+/** Forma de una portadora: meseta con faldas, en dB. */
+function carrier(fBin, c) {
+  const d = Math.abs(fBin - c.f) / (c.b / 2);
+  if (d <= 1) return c.p;
+  return c.p - (d - 1) * 34;           // caída de faldas
+}
+const DBMIN = -120, DBMAX = -35;
+const toY = (db, h, top) => top + (1 - (db - DBMIN) / (DBMAX - DBMIN)) * h;
+
+/** Mapa de color de la cascada: negro → índigo → magenta → ámbar → blanco. */
+function heat(v) {
+  const k = Math.max(0, Math.min(1, (v - DBMIN) / (DBMAX - DBMIN)));
+  const stops = [[8, 12, 20], [40, 30, 110], [150, 45, 130], [235, 120, 60], [255, 240, 210]];
+  const x = k * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+  const m = (a, b) => Math.round(a + (b - a) * f);
+  return `rgb(${m(stops[i][0], stops[i + 1][0])},${m(stops[i][1], stops[i + 1][1])},${m(stops[i][2], stops[i + 1][2])})`;
+}
+
+let acc = 0;
+raf((dt) => {
+  acc += dt;
+  if (acc < 0.033 || !W) return;       // 30 fps
+  acc = 0;
+
+  // --- síntesis de bins ---
+  for (let i = 0; i < BINS; i++) {
+    const f = F0 + (i / (BINS - 1)) * (F1 - F0);
+    let p = spec.n + (Math.random() - 0.5) * 3.2;        // ruido térmico
+    for (const c of spec.c) p = Math.max(p, carrier(f, c) + (Math.random() - 0.5) * 1.6);
+    if (spec.j) p = Math.max(p, carrier(f, spec.j) + (Math.random() - 0.5) * 4);
+    bins[i] = bins[i] * 0.45 + p * 0.55;                 // suavizado tipo video filter
+  }
+
+  // --- cascada: desplazar una fila y pintar la nueva arriba ---
+  cx2.drawImage(cv, 0, 0, W, H - HF - 1, 0, HF + 1, W, H - HF - 1);
+  const bw = W / BINS;
+  for (let i = 0; i < BINS; i++) {
+    cx2.fillStyle = heat(bins[i]);
+    cx2.fillRect(i * bw, HF, bw + 1, 1);
+  }
+
+  // --- FFT ---
+  cx2.fillStyle = '#0B1014'; cx2.fillRect(0, 0, W, HF);
+  cx2.strokeStyle = COLOR.acero; cx2.lineWidth = 1; cx2.globalAlpha = .5;
+  cx2.beginPath();
+  for (let k = 1; k < 4; k++) { const y = (HF * k) / 4; cx2.moveTo(0, y); cx2.lineTo(W, y); }
+  cx2.stroke(); cx2.globalAlpha = 1;
+
+  cx2.beginPath();
+  for (let i = 0; i < BINS; i++) {
+    const x = i * bw, y = toY(bins[i], HF - 4, 2);
+    i ? cx2.lineTo(x, y) : cx2.moveTo(x, y);
+  }
+  cx2.lineTo(W, HF); cx2.lineTo(0, HF); cx2.closePath();
+  cx2.fillStyle = 'rgba(169,139,240,.22)'; cx2.fill();
+  cx2.beginPath();
+  for (let i = 0; i < BINS; i++) {
+    const x = i * bw, y = toY(bins[i], HF - 4, 2);
+    i ? cx2.lineTo(x, y) : cx2.moveTo(x, y);
+  }
+  cx2.strokeStyle = '#A98BF0'; cx2.lineWidth = 1.5; cx2.stroke();
+
+  // piso de ruido de referencia
+  cx2.strokeStyle = COLOR.inerte; cx2.setLineDash([3, 4]); cx2.lineWidth = 1;
+  cx2.beginPath();
+  const yn = toY(spec.n, HF - 4, 2);
+  cx2.moveTo(0, yn); cx2.lineTo(W, yn); cx2.stroke(); cx2.setLineDash([]);
+});
+
+/* ===================== animación del sinóptico ===================== */
+const fib = [...svg.querySelectorAll('.f-fib')];
+let off = 0, spd = 70, wph = 0, pot = [1, 1, 1];
+raf((dt) => {
+  off -= spd * dt;
+  for (const p of fib) p.style.strokeDashoffset = off;
+  wph += dt;
+  waveSets.forEach((set, k) => {
+    set.forEach((c, i) => {
+      const t = (wph * 0.55 + i / set.length) % 1;
+      c.setAttribute('r', 8 + t * 42);
+      c.setAttribute('opacity', (1 - t) * 0.55 * pot[k]);
+    });
+  });
+});
+
+/* ===================== telemetría ===================== */
+const alarmView = shell.view('alarmas');
+const link = connect({
+  onStatus: (s) => shell.setOffline(s !== 'online'),
+  onFrame(f) {
+    const T = f.tags, v = (k) => T[k]?.v ?? 0, st = (k) => T[k]?.s ?? 'normal';
+    shell.setState(f.state); shell.setMode(f.mode); shell.setClock(f.simTime);
+    shell.setTripped(f.estop >= 0); shell.setAlarmCount(f.alarms.length);
+    shell.setPulse(f.estop >= 0 ? 0 : 90 + v('NET.USO') * 2.4);
+
+    try { spec = JSON.parse(v('SPEC.MODEL')); } catch { /* trama incompleta */ }
+
+    const lnk = String(v('LNK.STATES') || '1110');
+    pot = [lnk[0] === '1' ? 1 : 0, lnk[1] === '1' ? 1 : 0, lnk[2] === '1' ? 1 : 0];
+    const colLink = (i) => (lnk[i] === '1'
+      ? ({ normal: '#4FD1A5', warn: '#F2A03D', alarm: '#FF5A52' }[st(`RF-0${i + 1}.SNR`)] ?? '#4A5A68')
+      : '#4A5A68');
+    $('lk1').setAttribute('stroke', colLink(0));
+    $('lk3').setAttribute('stroke', colLink(2));
+    $('lk1').setAttribute('stroke-dasharray', st('RF-01.SNR') === 'normal' ? '' : '6 5');
+    $('lk3').setAttribute('stroke-dasharray', st('RF-03.SNR') === 'normal' ? '' : '6 5');
+    $('lk4').setAttribute('stroke', lnk[3] === '1' ? '#F2A03D' : '#4A5A68');
+    spd = f.estop >= 0 ? 0 : 20 + v('NET.USO') * 1.8;
+    for (const p of fib) p.style.stroke = f.estop >= 0 ? '#4A5A68' : '#A98BF0';
+
+    $('v-r1').textContent = fmt(v('RF-01.RSSI'), 0) + ' dBm';
+    $('v-r2').textContent = fmt(v('RF-02.RSSI'), 0) + ' dBm';
+    $('v-r3').textContent = fmt(v('RF-03.RSSI'), 0) + ' dBm';
+    $('l1').textContent = fmt(v('RF-01.SNR'), 0) + ' dB SNR';
+    $('l3').textContent = fmt(v('RF-03.SNR'), 0) + ' dB SNR';
+    $('v-pis').textContent = fmt(v('SPEC.NOISE'), 1);
+    $('v-mod').textContent = v('RF.MOD') || '––';
+    $('v-lat').textContent = fmt(v('NET.LAT'), 0) + ' ms';
+    $('v-thr').textContent = fmt(v('NET.RX'), 0) + ' Mbps';
+    $('v-ev').textContent = v('SYS.EVENT') || '––';
+    for (const [id, k] of [['v-pis', 'SPEC.NOISE'], ['v-lat', 'NET.LAT'], ['v-r1', 'RF-01.RSSI'], ['v-r2', 'RF-02.RSSI'], ['v-r3', 'RF-03.RSSI']])
+      $(id).setAttribute('fill', { normal: '#E8EFF4', warn: '#F2A03D', alarm: '#FF5A52' }[st(k)] ?? '#4A5A68');
+
+    meters.r1.set(v('RF-01.RSSI'), st('RF-01.RSSI'));
+    meters.r2.set(v('RF-02.RSSI'), st('RF-02.RSSI'));
+    meters.r3.set(v('RF-03.RSSI'), st('RF-03.RSSI'));
+    cSnr.push({ s1: v('RF-01.SNR'), s2: v('RF-02.SNR'), s3: v('RF-03.SNR') });
+    cNet.push({ rx: v('NET.RX'), tx: v('NET.TX') });
+
+    document.getElementById('b-noise').textContent = fmt(v('SPEC.NOISE'), 1) + ' dBm';
+    document.getElementById('b-mod').textContent = v('RF.MOD') || '––';
+    document.getElementById('b-uso').textContent = fmt(v('NET.USO'), 0) + ' %';
+    document.getElementById('k-rx').textContent = fmt(v('NET.RX'), 1) + ' Mbps';
+    document.getElementById('k-tx').textContent = fmt(v('NET.TX'), 1) + ' Mbps';
+    document.getElementById('k-lat').textContent = fmt(v('NET.LAT'), 0) + ' / ' + fmt(v('NET.JIT'), 1) + ' ms';
+    document.getElementById('k-ber').textContent = Number(v('RF.BER')).toExponential(1).replace('.', ',');
+
+    renderAlarms(alarmView, f.alarms, (id) => link.cmd('ack', id));
+  },
+});
+shell.onEstop = () => link.cmd('estop');
+shell.onReset = () => link.cmd('reset');
+const SC = ['normal', 'interferencia', 'lluvia', 'caida', 'congestion'];
+addEventListener('keydown', (e) => { const i = +e.key - 1; if (i >= 0 && i < SC.length) link.cmd('scenario', SC[i]); });
+</script>
+</body>
+</html>
