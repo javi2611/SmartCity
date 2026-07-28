@@ -240,3 +240,4 @@ Para despliegues en Raspberry Pi, suele recomendarse construir imágenes orienta
 ## Resumen
 
 Esta app es una maqueta de infraestructura crítica que simulate la operación de varios sistemas industriales en una sola interfaz operativa. Combina simulación, visualización en tiempo real, telecomando de eventos y un diseño orientado a control y supervisión, con foco en demostración, formación y preparación para futuras integraciones reales.
+
